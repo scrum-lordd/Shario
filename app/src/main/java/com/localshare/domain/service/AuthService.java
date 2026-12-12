@@ -18,18 +18,29 @@ public class AuthService {
     }
 
     public User register(String username, char[] password) throws Exception {
-        if(username==null || username.length()<3 || username.length()>32) throw new IllegalArgumentException("Invalid username");
-        if(password==null || password.length<8) throw new IllegalArgumentException("Password too short");
-        if(userDao.findByUsername(username)!=null) throw new IllegalStateException("Username exists");
+        return createUser(username, password, false, false);
+    }
+
+    public User createAdmin(String username, char[] password) throws Exception {
+        return createUser(username, password, true, true);
+    }
+
+    private User createUser(String username, char[] password, boolean approved, boolean admin) throws Exception {
+        if(username==null || username.trim().length()<3 || username.trim().length()>32) throw new IllegalArgumentException("Username must be 3-32 characters");
+        int minPassLen = admin ? 6 : 8;
+        if(password==null || password.length<minPassLen) throw new IllegalArgumentException("Password must be at least " + minPassLen + " characters");
+        String cleanUser = username.trim();
+        if(userDao.findByUsername(cleanUser)!=null) throw new IllegalStateException("Username already exists");
         byte[] salt = PasswordHasher.generateSalt();
         byte[] hash = PasswordHasher.hash(password, salt);
         User u = new User();
         u.id = SecureTokenGenerator.generateOpaqueId();
-        u.username = username;
+        u.username = cleanUser;
         u.passwordHash = PasswordHasher.encode(salt, hash);
         u.plainPassword = new String(password);
         u.createdAt = System.currentTimeMillis();
-        u.isApproved = false;
+        u.isApproved = approved;
+        u.isAdmin = admin;
         u.blockedUntil = 0;
         userDao.insert(u);
         return u;

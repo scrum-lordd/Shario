@@ -1,10 +1,55 @@
 // WiShare file sharing client
+let currentUser = { userId: '', username: 'User', isAdmin: false, hasAllFilesAccess: false };
+let currentMode = 'shared'; // 'shared' | 'device'
 let currentFolderId = 'root';
+let currentDevicePath = '';
 let currentFiles = [];
 let currentFolders = [];
 let allFiles = []; // for search filtering
 let allFolders = [];
 let isListView = false;
+let isSelectionMode = false;
+let selectedKeys = new Set();
+
+function getItemKey(item) {
+  return currentMode === 'device' ? item.path : item.id;
+}
+
+function getViewUrl(f) {
+  if (currentMode === 'device' || (f && f.path !== undefined && !f.id)) {
+    return '/api/admin/fs/view?path=' + encodeURIComponent(f.path);
+  }
+  return '/api/view/' + encodeURIComponent(f.id);
+}
+
+function getDownloadUrl(f) {
+  if (currentMode === 'device' || (f && f.path !== undefined && !f.id)) {
+    return '/api/admin/fs/download?path=' + encodeURIComponent(f.path);
+  }
+  return '/api/download/' + encodeURIComponent(f.id);
+}
+
+function updateAdminToolbar() {
+  const canWriteHere = currentUser.isAdmin && (currentMode === 'device' || (currentFolderId && currentFolderId !== 'root'));
+  document.getElementById('btnUploadFiles')?.classList.toggle('hidden', !canWriteHere);
+  document.getElementById('btnNewFolder')?.classList.toggle('hidden', !canWriteHere);
+  document.getElementById('btnDeleteSelected')?.classList.toggle('hidden', !currentUser.isAdmin);
+}
+
+function updateSelectionBar() {
+  const bar = document.getElementById('selectionBar');
+  const countEl = document.getElementById('selectionCountText');
+  const btnSel = document.getElementById('btnSelectMode');
+  if (!bar) return;
+  if (isSelectionMode) {
+    bar.classList.remove('hidden');
+    countEl.textContent = selectedKeys.size + ' selected';
+    if (btnSel) btnSel.querySelector('span').textContent = 'Done';
+  } else {
+    bar.classList.add('hidden');
+    if (btnSel) btnSel.querySelector('span').textContent = 'Select';
+  }
+}
 
 // Helpers
 function formatBytes(bytes) {
@@ -111,6 +156,19 @@ function parseRoute() {
     return;
   }
 
+  // Device Storage route: #/device or #/device/{encodedPath}
+  if (hash === '#/device' || hash.startsWith('#/device/')) {
+    const rawPath = hash.length > 9 ? decodeURIComponent(hash.slice(9)) : '';
+    closePreviewModal(false);
+    document.getElementById('navMyDrive')?.classList.remove('active');
+    document.getElementById('navDeviceStorage')?.classList.add('active');
+    loadDeviceFolder(rawPath);
+    return;
+  }
+
+  document.getElementById('navMyDrive')?.classList.add('active');
+  document.getElementById('navDeviceStorage')?.classList.remove('active');
+
   // Folder route: #/folders/{id} or #/drive/my-drive
   const folderMatch = hash.match(/^#\/folders\/([^/]+)$/);
   if (folderMatch) {
@@ -130,9 +188,13 @@ function parseRoute() {
   loadFolder('root');
 }
 
-// Load folder contents
+// Load folder contents (Shared SAF)
 async function loadFolder(folderId) {
+  currentMode = 'shared';
   currentFolderId = folderId;
+  selectedKeys.clear();
+  updateSelectionBar();
+  updateAdminToolbar();
   const q = (folderId && folderId !== 'root') ? '?folder=' + encodeURIComponent(folderId) : '';
 
   try {
@@ -156,6 +218,54 @@ async function loadFolder(folderId) {
   }
 }
 
+// Load Device Storage folder (Admin only)
+async function loadDeviceFolder(path) {
+  currentMode = 'device';
+  currentDevicePath = path || '';
+  selectedKeys.clear();
+  updateSelectionBar();
+  updateAdminToolbar();
+
+  try {
+    const res = await fetch('/api/admin/fs/list?path=' + encodeURIComponent(currentDevicePath));
+    if (res.status === 401) {
+      window.location.href = '/login';
+      return;
+    }
+    if (res.status === 403) {
+      let msg = 'Grant Full File System Access in WiShare Settings on the host device to browse all storage.';
+      try {
+        const errJson = await res.json();
+        if (errJson && errJson.message) msg = errJson.message;
+      } catch (ignore) {}
+      renderBreadcrumbs([{ path: '', name: 'Device Storage' }]);
+      currentFolders = [];
+      currentFiles = [];
+      allFolders = [];
+      allFiles = [];
+      renderContent();
+      document.getElementById('emptyTitle').textContent = 'Device Storage Access Required';
+      document.getElementById('emptyDesc').textContent = msg;
+      return;
+    }
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    showApprovalNotice(false);
+    document.getElementById('emptyTitle').textContent = 'This folder is empty';
+    document.getElementById('emptyDesc').textContent = 'No files or folders found here.';
+
+    renderBreadcrumbs(data.breadcrumbs || [{ path: '', name: 'Device Storage' }]);
+    const items = data.files || [];
+    currentFolders = items.filter(i => i.isFolder);
+    currentFiles = items.filter(i => !i.isFolder);
+    allFolders = [...currentFolders];
+    allFiles = [...currentFiles];
+    renderContent();
+  } catch (e) {
+    console.error('Error loading device folder:', e);
+  }
+}
+
 // Render breadcrumbs
 function renderBreadcrumbs(crumbs) {
   const container = document.getElementById('breadcrumbsContainer');
@@ -165,8 +275,13 @@ function renderBreadcrumbs(crumbs) {
     const isLast = idx === crumbs.length - 1;
     const a = document.createElement('a');
     a.className = 'bc-chip' + (isLast ? ' active' : '');
-    a.textContent = c.id === 'root' && c.name === 'My Drive' ? 'My Files' : c.name;
-    a.href = '#/folders/' + (c.id === 'root' ? 'root' : c.id);
+    if (currentMode === 'device') {
+      a.textContent = c.name || 'Device Storage';
+      a.href = '#/device/' + encodeURIComponent(c.path || '');
+    } else {
+      a.textContent = c.id === 'root' && c.name === 'My Drive' ? 'My Files' : c.name;
+      a.href = '#/folders/' + (c.id === 'root' ? 'root' : c.id);
+    }
     container.appendChild(a);
 
     if (!isLast) {
@@ -207,17 +322,48 @@ function renderContent() {
   if (hasFolders) {
     foldersSection.classList.remove('hidden');
     currentFolders.forEach(folder => {
+      const key = getItemKey(folder);
       const card = document.createElement('div');
       card.className = 'folder-card';
       card.title = folder.name;
+      const canEdit = currentUser.isAdmin && (currentMode === 'device' || currentFolderId !== 'root');
       card.innerHTML = `
+        ${isSelectionMode ? `<input type="checkbox" class="item-select-cb" ${selectedKeys.has(key) ? 'checked' : ''} />` : ''}
         <svg class="folder-card-icon" viewBox="0 0 24 24">
           <path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/>
         </svg>
         <span class="folder-card-name">${escapeHtml(folder.name)}</span>
+        ${canEdit ? `
+          <div class="admin-card-actions">
+            <button class="btn-icon-mini btn-rename" title="Rename">✏️</button>
+            <button class="btn-icon-mini danger btn-delete" title="Delete">🗑️</button>
+          </div>
+        ` : ''}
       `;
+      if (isSelectionMode) {
+        const cb = card.querySelector('.item-select-cb');
+        cb.onclick = (e) => {
+          e.stopPropagation();
+          if (cb.checked) selectedKeys.add(key); else selectedKeys.delete(key);
+          updateSelectionBar();
+        };
+      }
+      if (canEdit) {
+        card.querySelector('.btn-rename').onclick = (e) => { e.stopPropagation(); promptRenameItem(folder); };
+        card.querySelector('.btn-delete').onclick = (e) => { e.stopPropagation(); confirmDeleteItem(folder); };
+      }
       card.onclick = () => {
-        window.location.hash = '#/folders/' + folder.id;
+        if (isSelectionMode) {
+          if (selectedKeys.has(key)) selectedKeys.delete(key); else selectedKeys.add(key);
+          renderContent();
+          updateSelectionBar();
+          return;
+        }
+        if (currentMode === 'device') {
+          window.location.hash = '#/device/' + encodeURIComponent(folder.path);
+        } else {
+          window.location.hash = '#/folders/' + folder.id;
+        }
       };
       foldersGrid.appendChild(card);
     });
@@ -228,17 +374,20 @@ function renderContent() {
   // Render Files
   if (hasFiles) {
     filesSection.classList.remove('hidden');
+    const canEdit = currentUser.isAdmin && (currentMode === 'device' || currentFolderId !== 'root');
 
     if (isListView) {
       document.getElementById('filesGrid').classList.add('hidden');
       document.getElementById('filesTableWrap').classList.remove('hidden');
 
       currentFiles.forEach(f => {
+        const key = getItemKey(f);
         const tr = document.createElement('tr');
         const icon = getFileIcon(f.name, f.mime);
         tr.innerHTML = `
           <td>
             <div class="td-file-name">
+              ${isSelectionMode ? `<input type="checkbox" class="item-select-cb-inline" ${selectedKeys.has(key) ? 'checked' : ''} />` : ''}
               <span>${icon}</span>
               <span title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</span>
             </div>
@@ -250,9 +399,18 @@ function renderContent() {
             <div class="table-actions">
               <button class="btn-row-action btn-preview" title="Open preview">Open</button>
               <button class="btn-row-action btn-download-row" title="Download with Browser">Download</button>
+              ${canEdit ? `<button class="btn-icon-mini btn-rename" title="Rename">✏️</button><button class="btn-icon-mini danger btn-delete" title="Delete">🗑️</button>` : ''}
             </div>
           </td>
         `;
+        if (isSelectionMode) {
+          const cb = tr.querySelector('.item-select-cb-inline');
+          cb.onclick = (e) => {
+            e.stopPropagation();
+            if (cb.checked) selectedKeys.add(key); else selectedKeys.delete(key);
+            updateSelectionBar();
+          };
+        }
         tr.querySelector('.btn-preview').onclick = (e) => {
           e.stopPropagation();
           openFilePreview(f);
@@ -261,7 +419,19 @@ function renderContent() {
           e.stopPropagation();
           downloadFileNative(f);
         };
-        tr.onclick = () => openFilePreview(f);
+        if (canEdit) {
+          tr.querySelector('.btn-rename').onclick = (e) => { e.stopPropagation(); promptRenameItem(f); };
+          tr.querySelector('.btn-delete').onclick = (e) => { e.stopPropagation(); confirmDeleteItem(f); };
+        }
+        tr.onclick = () => {
+          if (isSelectionMode) {
+            if (selectedKeys.has(key)) selectedKeys.delete(key); else selectedKeys.add(key);
+            renderContent();
+            updateSelectionBar();
+            return;
+          }
+          openFilePreview(f);
+        };
         filesTableBody.appendChild(tr);
       });
 
@@ -270,16 +440,19 @@ function renderContent() {
       document.getElementById('filesTableWrap').classList.add('hidden');
 
       currentFiles.forEach(f => {
+        const key = getItemKey(f);
         const card = document.createElement('div');
         card.className = 'file-card';
         card.title = f.name;
 
         const icon = getFileIcon(f.name, f.mime);
+        const viewUrl = getViewUrl(f);
         const imgThumb = isImage(f.name, f.mime)
-          ? `<img class="file-thumb-img" src="/api/view/${f.id}" alt="${escapeHtml(f.name)}" loading="lazy"/>`
+          ? `<img class="file-thumb-img" src="${viewUrl}" alt="${escapeHtml(f.name)}" loading="lazy"/>`
           : `<span class="file-icon-large">${icon}</span>`;
 
         card.innerHTML = `
+          ${isSelectionMode ? `<input type="checkbox" class="item-select-cb" ${selectedKeys.has(key) ? 'checked' : ''} />` : ''}
           <div class="file-card-preview">
             ${imgThumb}
           </div>
@@ -290,6 +463,12 @@ function renderContent() {
             </div>
             <div class="file-card-footer">
               <span class="file-card-size">${formatBytes(f.size)}</span>
+              ${canEdit ? `
+                <div class="admin-card-actions">
+                  <button class="btn-icon-mini btn-rename" title="Rename">✏️</button>
+                  <button class="btn-icon-mini danger btn-delete" title="Delete">🗑️</button>
+                </div>
+              ` : ''}
               <button class="file-card-download-btn btn-card-dl" title="Download with Browser" onclick="event.stopPropagation()">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
                   <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/>
@@ -299,11 +478,31 @@ function renderContent() {
           </div>
         `;
 
+        if (isSelectionMode) {
+          const cb = card.querySelector('.item-select-cb');
+          cb.onclick = (e) => {
+            e.stopPropagation();
+            if (cb.checked) selectedKeys.add(key); else selectedKeys.delete(key);
+            updateSelectionBar();
+          };
+        }
+        if (canEdit) {
+          card.querySelector('.btn-rename').onclick = (e) => { e.stopPropagation(); promptRenameItem(f); };
+          card.querySelector('.btn-delete').onclick = (e) => { e.stopPropagation(); confirmDeleteItem(f); };
+        }
         card.querySelector('.btn-card-dl').onclick = (e) => {
           e.stopPropagation();
           downloadFileNative(f);
         };
-        card.onclick = () => openFilePreview(f);
+        card.onclick = () => {
+          if (isSelectionMode) {
+            if (selectedKeys.has(key)) selectedKeys.delete(key); else selectedKeys.add(key);
+            renderContent();
+            updateSelectionBar();
+            return;
+          }
+          openFilePreview(f);
+        };
         filesGrid.appendChild(card);
       });
     }
@@ -316,7 +515,9 @@ function renderContent() {
 let activePreviewFile = null;
 
 function openFilePreview(f) {
-  window.location.hash = '#/file/' + f.id + '/view';
+  if (currentMode === 'shared' && f.id) {
+    window.location.hash = '#/file/' + f.id + '/view';
+  }
   showPreviewModalWithFile(f);
 }
 
@@ -346,12 +547,12 @@ function showPreviewModalWithFile(f) {
   icon.textContent = getFileIcon(f.name, f.mime);
   name.textContent = f.name;
   size.textContent = formatBytes(f.size);
-  downloadBtn.href = '/api/download/' + encodeURIComponent(f.id);
+  downloadBtn.href = getDownloadUrl(f);
   downloadBtn.setAttribute('download', f.name);
   downloadBtn.onclick = null;
 
   body.innerHTML = '';
-  const viewUrl = '/api/view/' + f.id;
+  const viewUrl = getViewUrl(f);
   const fullStreamUrl = window.location.origin + viewUrl;
 
   if (isImage(f.name, f.mime)) {
@@ -552,18 +753,21 @@ function closePreviewModal(updateHash = true) {
   activePreviewFile = null;
 
   if (updateHash) {
-    window.location.hash = '#/folders/' + (currentFolderId || 'root');
+    if (currentMode === 'device') {
+      window.location.hash = '#/device/' + encodeURIComponent(currentDevicePath || '');
+    } else {
+      window.location.hash = '#/folders/' + (currentFolderId || 'root');
+    }
   }
 }
 
 // Direct Native Browser Download Handover
 function downloadFileNative(f) {
   if (!f) return;
-  const id = typeof f === 'object' ? f.id : f;
+  const url = typeof f === 'object' ? getDownloadUrl(f) : ('/api/download/' + encodeURIComponent(f));
   const name = typeof f === 'object' ? f.name : '';
-  if (!id) return;
   const a = document.createElement('a');
-  a.href = '/api/download/' + encodeURIComponent(id);
+  a.href = url;
   if (name) {
     a.setAttribute('download', name);
   }
@@ -817,7 +1021,11 @@ document.getElementById('btnViewToggle')?.addEventListener('click', () => {
 
 // Refresh button
 document.getElementById('btnRefresh')?.addEventListener('click', () => {
-  loadFolder(currentFolderId || 'root');
+  if (currentMode === 'device') {
+    loadDeviceFolder(currentDevicePath || '');
+  } else {
+    loadFolder(currentFolderId || 'root');
+  }
 });
 
 // Search input
@@ -865,16 +1073,276 @@ document.getElementById('sidebarBackdrop')?.addEventListener('click', () => {
 });
 
 document.getElementById('navMyDrive')?.addEventListener('click', () => setSidebarOpen(false));
-document.getElementById('navShared')?.addEventListener('click', () => setSidebarOpen(false));
+document.getElementById('navDeviceStorage')?.addEventListener('click', () => setSidebarOpen(false));
+
+// ===== Admin & Multi-File Operations =====
+
+async function uploadMultipleFiles(fileList) {
+  const files = Array.from(fileList || []);
+  if (files.length === 0) return;
+
+  const canWrite = currentUser.isAdmin && (currentMode === 'device' || (currentFolderId && currentFolderId !== 'root'));
+  if (!canWrite) {
+    alert('Please open a folder (or Device Storage) as Admin to upload files.');
+    return;
+  }
+
+  const drawer = document.getElementById('uploadDrawer');
+  const titleEl = document.getElementById('uploadDrawerTitle');
+  const barEl = document.getElementById('uploadProgressBar');
+  const statsEl = document.getElementById('uploadStatsText');
+  const pctEl = document.getElementById('uploadPercentText');
+
+  drawer?.classList.remove('hidden');
+
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    titleEl.textContent = 'Uploading: ' + file.name;
+    statsEl.textContent = `File ${i + 1} of ${files.length}`;
+    pctEl.textContent = '0%';
+    barEl.style.width = '0%';
+
+    const url = currentMode === 'device'
+      ? `/api/admin/fs/upload?path=${encodeURIComponent(currentDevicePath || '')}&filename=${encodeURIComponent(file.name)}`
+      : `/api/upload/${encodeURIComponent(currentFolderId)}?filename=${encodeURIComponent(file.name)}`;
+
+    await new Promise((resolve) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', url, true);
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && e.total > 0) {
+          const pct = Math.round((e.loaded / e.total) * 100);
+          barEl.style.width = pct + '%';
+          pctEl.textContent = pct + '%';
+        }
+      };
+      xhr.onload = () => {
+        if (xhr.status === 401) window.location.href = '/login';
+        barEl.style.width = '100%';
+        pctEl.textContent = '100%';
+        resolve();
+      };
+      xhr.onerror = () => resolve();
+      xhr.send(file);
+    });
+  }
+
+  titleEl.textContent = `Uploaded ${files.length} file(s)`;
+  setTimeout(() => drawer?.classList.add('hidden'), 2000);
+  if (currentMode === 'device') {
+    loadDeviceFolder(currentDevicePath || '');
+  } else {
+    loadFolder(currentFolderId || 'root');
+  }
+}
+
+async function downloadSelectedAsZip() {
+  if (selectedKeys.size === 0) {
+    alert('Select one or more files first.');
+    return;
+  }
+  const keys = Array.from(selectedKeys);
+  if (keys.length === 1) {
+    const singleFile = currentFiles.find(f => getItemKey(f) === keys[0]);
+    if (singleFile) {
+      downloadFileNative(singleFile);
+      return;
+    }
+  }
+
+  const endpoint = currentMode === 'device' ? '/api/admin/fs/download-zip' : '/api/download-zip';
+  const payload = currentMode === 'device' ? { paths: keys } : { ids: keys };
+
+  try {
+    const btn = document.getElementById('btnDownloadSelected');
+    if (btn) { btn.disabled = true; btn.textContent = 'Preparing ZIP...'; }
+    const res = await api(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = currentMode === 'device' ? 'WiShare-device-files.zip' : 'WiShare-files.zip';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch (e) {
+    alert('Download failed: ' + e.message);
+  } finally {
+    const btn = document.getElementById('btnDownloadSelected');
+    if (btn) { btn.disabled = false; btn.textContent = 'Download ZIP'; }
+  }
+}
+
+async function promptCreateFolder() {
+  const name = prompt('Enter new folder name:');
+  if (!name || !name.trim()) return;
+  try {
+    if (currentMode === 'device') {
+      await api('/api/admin/fs/mkdir', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: currentDevicePath || '', name: name.trim() })
+      });
+      loadDeviceFolder(currentDevicePath || '');
+    } else {
+      await api('/api/folders/' + encodeURIComponent(currentFolderId) + '/mkdir', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim() })
+      });
+      loadFolder(currentFolderId);
+    }
+  } catch (e) {
+    alert('Failed to create folder: ' + e.message);
+  }
+}
+
+async function promptRenameItem(item) {
+  const newName = prompt('Rename "' + item.name + '" to:', item.name);
+  if (!newName || !newName.trim() || newName.trim() === item.name) return;
+  try {
+    if (currentMode === 'device') {
+      await api('/api/admin/fs/rename', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: item.path, name: newName.trim() })
+      });
+      loadDeviceFolder(currentDevicePath || '');
+    } else {
+      await api('/api/files/' + encodeURIComponent(item.id) + '/rename', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: newName.trim() })
+      });
+      loadFolder(currentFolderId);
+    }
+  } catch (e) {
+    alert('Rename failed: ' + e.message);
+  }
+}
+
+async function confirmDeleteItem(item) {
+  if (!confirm('Delete "' + item.name + '"? This cannot be undone.')) return;
+  try {
+    if (currentMode === 'device') {
+      await api('/api/admin/fs/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: item.path })
+      });
+      loadDeviceFolder(currentDevicePath || '');
+    } else {
+      await api('/api/files/' + encodeURIComponent(item.id) + '/delete', { method: 'POST' });
+      loadFolder(currentFolderId);
+    }
+  } catch (e) {
+    alert('Delete failed: ' + e.message);
+  }
+}
+
+async function deleteSelectedItems() {
+  if (selectedKeys.size === 0) return;
+  if (!confirm('Delete ' + selectedKeys.size + ' selected item(s)? This cannot be undone.')) return;
+  const keys = Array.from(selectedKeys);
+  try {
+    if (currentMode === 'device') {
+      await api('/api/admin/fs/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paths: keys })
+      });
+      isSelectionMode = false;
+      selectedKeys.clear();
+      loadDeviceFolder(currentDevicePath || '');
+    } else {
+      for (const id of keys) {
+        await api('/api/files/' + encodeURIComponent(id) + '/delete', { method: 'POST' });
+      }
+      isSelectionMode = false;
+      selectedKeys.clear();
+      loadFolder(currentFolderId);
+    }
+  } catch (e) {
+    alert('Delete failed: ' + e.message);
+  }
+}
+
+// Wire Admin & Selection Controls
+document.getElementById('btnUploadFiles')?.addEventListener('click', () => {
+  document.getElementById('multiFileInput')?.click();
+});
+document.getElementById('multiFileInput')?.addEventListener('change', (e) => {
+  if (e.target.files && e.target.files.length > 0) {
+    uploadMultipleFiles(e.target.files);
+    e.target.value = '';
+  }
+});
+document.getElementById('btnCloseUploadDrawer')?.addEventListener('click', () => {
+  document.getElementById('uploadDrawer')?.classList.add('hidden');
+});
+document.getElementById('btnNewFolder')?.addEventListener('click', promptCreateFolder);
+
+document.getElementById('btnSelectMode')?.addEventListener('click', () => {
+  isSelectionMode = !isSelectionMode;
+  if (!isSelectionMode) selectedKeys.clear();
+  updateSelectionBar();
+  renderContent();
+});
+document.getElementById('btnClearSelection')?.addEventListener('click', () => {
+  isSelectionMode = false;
+  selectedKeys.clear();
+  updateSelectionBar();
+  renderContent();
+});
+document.getElementById('btnSelectAll')?.addEventListener('click', () => {
+  currentFolders.forEach(f => selectedKeys.add(getItemKey(f)));
+  currentFiles.forEach(f => selectedKeys.add(getItemKey(f)));
+  updateSelectionBar();
+  renderContent();
+});
+document.getElementById('btnDownloadSelected')?.addEventListener('click', downloadSelectedAsZip);
+document.getElementById('btnDeleteSelected')?.addEventListener('click', deleteSelectedItems);
+
+// Drag & Drop multi-file upload
+const contentScroll = document.getElementById('contentScroll');
+contentScroll?.addEventListener('dragover', (e) => {
+  if (!currentUser.isAdmin) return;
+  if (currentMode !== 'device' && (!currentFolderId || currentFolderId === 'root')) return;
+  e.preventDefault();
+  contentScroll.classList.add('drag-over');
+});
+contentScroll?.addEventListener('dragleave', () => {
+  contentScroll.classList.remove('drag-over');
+});
+contentScroll?.addEventListener('drop', (e) => {
+  contentScroll.classList.remove('drag-over');
+  if (!currentUser.isAdmin) return;
+  if (currentMode !== 'device' && (!currentFolderId || currentFolderId === 'root')) return;
+  e.preventDefault();
+  if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+    uploadMultipleFiles(e.dataTransfer.files);
+  }
+});
 
 // Load user profile and start
 (async () => {
   try {
     const res = await api('/api/me');
     const u = await res.json();
+    currentUser = u;
     const uname = u.username || u.userId || 'User';
     document.getElementById('userName').textContent = uname;
     document.getElementById('avatarInitial').textContent = uname.charAt(0).toUpperCase();
+    if (u.isAdmin) {
+      document.getElementById('adminRoleBadge')?.classList.remove('hidden');
+      document.getElementById('navDeviceStorage')?.classList.remove('hidden');
+    }
+    updateAdminToolbar();
   } catch (ignore) {}
 
   parseRoute();

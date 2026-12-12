@@ -7,6 +7,7 @@ public class User {
     public String plainPassword;
     public long createdAt;
     public boolean isApproved;
+    public boolean isAdmin;
     public long blockedUntil; // 0 = not blocked, -1 = lifetime, > 0 = timestamp
     public long lastLogin;
 

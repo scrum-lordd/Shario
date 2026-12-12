@@ -90,6 +90,8 @@ public class MainActivity extends AppCompatActivity implements AccessRequestNoti
     // Settings Tab Controls
     private TextInputEditText etSettingsPort;
     private MaterialButton btnSavePort, btnManageUsers, btnClearAllLogsSettings, btnResetDatabase;
+    private MaterialButton btnCreateAdminAccount, btnGrantAllFilesAccess;
+    private TextView tvAdminStatus, tvStorageAccessStatus;
     private TextInputEditText etSettingsFtpPort, etSettingsFtpUser, etSettingsFtpPass;
     private SwitchMaterial switchFtpSecure, switchFtpAnonymous;
     private MaterialButton btnSaveFtpSettings;
@@ -233,6 +235,10 @@ public class MainActivity extends AppCompatActivity implements AccessRequestNoti
         etSettingsPort = findViewById(R.id.etSettingsPort);
         btnSavePort = findViewById(R.id.btnSavePort);
         btnManageUsers = findViewById(R.id.btnManageUsers);
+        btnCreateAdminAccount = findViewById(R.id.btnCreateAdminAccount);
+        btnGrantAllFilesAccess = findViewById(R.id.btnGrantAllFilesAccess);
+        tvAdminStatus = findViewById(R.id.tvAdminStatus);
+        tvStorageAccessStatus = findViewById(R.id.tvStorageAccessStatus);
         btnClearAllLogsSettings = findViewById(R.id.btnClearAllLogsSettings);
         btnResetDatabase = findViewById(R.id.btnResetDatabase);
         etSettingsFtpPort = findViewById(R.id.etSettingsFtpPort);
@@ -551,6 +557,10 @@ public class MainActivity extends AppCompatActivity implements AccessRequestNoti
             startActivity(intent);
         });
 
+        btnCreateAdminAccount.setOnClickListener(v -> showCreateAdminDialog());
+
+        btnGrantAllFilesAccess.setOnClickListener(v -> requestAllFilesAccess());
+
         btnClearAllLogsSettings.setOnClickListener(v -> {
             ServerRuntime.getInstance().clearLogs();
             Toast.makeText(this, "Activity logs cleared", Toast.LENGTH_SHORT).show();
@@ -587,6 +597,143 @@ public class MainActivity extends AppCompatActivity implements AccessRequestNoti
         switchFtpAnonymous.setChecked(AppPreferences.isFtpAnonymousAllowed(this));
         etSettingsFtpUser.setText(AppPreferences.getFtpUsername(this));
         etSettingsFtpPass.setText(AppPreferences.getFtpPassword(this));
+
+        refreshAdminStatus();
+    }
+
+    private void refreshAdminStatus() {
+        if (tvAdminStatus != null) {
+            new Thread(() -> {
+                com.localshare.persistence.UserDao userDao = new com.localshare.persistence.UserDao(dbHelper);
+                List<com.localshare.domain.model.User> admins = userDao.listAdmins();
+                runOnUiThread(() -> {
+                    if (admins.isEmpty()) {
+                        tvAdminStatus.setText("No admin account configured yet.");
+                        tvAdminStatus.setTextColor(Color.parseColor("#D97706"));
+                    } else {
+                        StringBuilder names = new StringBuilder();
+                        for (int i = 0; i < admins.size(); i++) {
+                            if (i > 0) names.append(", ");
+                            names.append(admins.get(i).username);
+                        }
+                        tvAdminStatus.setText("Admin account(s): " + names);
+                        tvAdminStatus.setTextColor(Color.parseColor("#10B981"));
+                    }
+                });
+            }).start();
+        }
+        if (tvStorageAccessStatus != null) {
+            boolean granted = hasAllFilesAccess();
+            if (granted) {
+                tvStorageAccessStatus.setText("Device File System Access: Granted");
+                tvStorageAccessStatus.setTextColor(Color.parseColor("#10B981"));
+                btnGrantAllFilesAccess.setText("Device File System Access Granted");
+            } else {
+                tvStorageAccessStatus.setText("Device File System Access: Not Granted (shared folders only)");
+                tvStorageAccessStatus.setTextColor(Color.parseColor("#D97706"));
+                btnGrantAllFilesAccess.setText("Grant Full File System Access");
+            }
+        }
+    }
+
+    private boolean hasAllFilesAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return android.os.Environment.isExternalStorageManager();
+        }
+        return checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void requestAllFilesAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (android.os.Environment.isExternalStorageManager()) {
+                Toast.makeText(this, "Full File System Access is already granted", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            try {
+                Intent intent = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                intent.setData(Uri.parse("package:" + getPackageName()));
+                startActivity(intent);
+            } catch (Exception e) {
+                Intent intent = new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
+                startActivity(intent);
+            }
+        } else {
+            requestPermissions(new String[]{
+                    android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+            }, 102);
+        }
+    }
+
+    private void showCreateAdminDialog() {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        container.setPadding(pad, pad / 2, pad, 0);
+
+        final EditText etUser = new EditText(this);
+        etUser.setHint("Admin Username (min 3 chars)");
+        etUser.setSingleLine(true);
+        container.addView(etUser);
+
+        final EditText etPass = new EditText(this);
+        etPass.setHint("Password (min 6 chars)");
+        etPass.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        etPass.setSingleLine(true);
+        container.addView(etPass);
+
+        final EditText etConfirm = new EditText(this);
+        etConfirm.setHint("Confirm Password");
+        etConfirm.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        etConfirm.setSingleLine(true);
+        container.addView(etConfirm);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Create Admin Account")
+                .setMessage("Admin users can browse shared files & device storage, upload, rename, delete, and download multiple files from any browser.")
+                .setView(container)
+                .setPositiveButton("Create Admin", null)
+                .setNegativeButton("Cancel", null)
+                .create();
+
+        dialog.setOnShowListener(d -> {
+            Button btn = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            btn.setOnClickListener(v -> {
+                String username = etUser.getText() != null ? etUser.getText().toString().trim() : "";
+                String pass = etPass.getText() != null ? etPass.getText().toString() : "";
+                String confirm = etConfirm.getText() != null ? etConfirm.getText().toString() : "";
+
+                if (username.length() < 3 || username.length() > 32) {
+                    etUser.setError("Username must be 3-32 characters");
+                    return;
+                }
+                if (pass.length() < 6) {
+                    etPass.setError("Password must be at least 6 characters");
+                    return;
+                }
+                if (!pass.equals(confirm)) {
+                    etConfirm.setError("Passwords do not match");
+                    return;
+                }
+
+                new Thread(() -> {
+                    try {
+                        com.localshare.persistence.UserDao userDao = new com.localshare.persistence.UserDao(dbHelper);
+                        com.localshare.persistence.SessionDao sessionDao = new com.localshare.persistence.SessionDao(dbHelper);
+                        com.localshare.domain.service.AuthService authService = new com.localshare.domain.service.AuthService(userDao, sessionDao);
+                        authService.createAdmin(username, pass.toCharArray());
+                        runOnUiThread(() -> {
+                            Toast.makeText(MainActivity.this, "Admin account '" + username + "' created!", Toast.LENGTH_SHORT).show();
+                            dialog.dismiss();
+                            refreshAdminStatus();
+                        });
+                    } catch (Exception e) {
+                        runOnUiThread(() -> Toast.makeText(MainActivity.this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                    }
+                }).start();
+            });
+        });
+        dialog.show();
     }
 
     private void setupFilePickers() {
@@ -651,7 +798,7 @@ public class MainActivity extends AppCompatActivity implements AccessRequestNoti
 
     private void updateLiveMetrics() {
         ServerRuntime runtime = ServerRuntime.getInstance();
-        tvStatDevices.setText(String.valueOf(runtime.getActiveConnections()));
+        tvStatDevices.setText(String.valueOf(runtime.getActiveDevicesCount()));
         tvStatLoad.setText(runtime.getServerLoadPercent() + "%");
         tvStatRate.setText(formatServingRate(runtime.getCurrentServingRate()));
         tvStatRequests.setText(String.valueOf(runtime.getTotalRequests()));
@@ -820,6 +967,7 @@ public class MainActivity extends AppCompatActivity implements AccessRequestNoti
         loadPendingRequests();
         updateLiveMetrics();
         updateFtpUi();
+        refreshAdminStatus();
         handler.removeCallbacks(pollRunnable);
         handler.post(pollRunnable);
     }

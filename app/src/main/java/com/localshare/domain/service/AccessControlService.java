@@ -15,6 +15,7 @@ public class AccessControlService {
     public boolean hasPermission(String userId, String resourceOpaqueId, PermissionType required){
         if(userId==null || resourceOpaqueId==null) return false;
         if(!isUserApproved(userId)) return false;
+        if(isAdmin(userId)) return true;
 
         SQLiteDatabase db = dbHelper.getReadableDatabase();
         try(Cursor c = db.query("shared_resources", new String[]{"saf_uri"}, "opaque_id=?", new String[]{resourceOpaqueId}, null, null, null)){
@@ -74,6 +75,21 @@ public class AccessControlService {
         StringBuilder sb = new StringBuilder();
         for(PermissionType t: set){ if(sb.length()>0) sb.append(","); sb.append(t.name()); }
         return sb.toString();
+    }
+
+    public boolean isAdmin(String userId){
+        if(userId==null) return false;
+        SQLiteDatabase db = dbHelper.getReadableDatabase();
+        try(Cursor c = db.query("users", new String[]{"is_admin", "is_approved", "blocked_until"}, "id=?", new String[]{userId}, null,null,null)){
+            if(!c.moveToFirst()) return false;
+            boolean admin = c.getInt(0) == 1;
+            boolean approved = c.getInt(1) == 1;
+            long blockedUntil = c.getLong(2);
+            if(blockedUntil == -1 || (blockedUntil > 0 && blockedUntil > System.currentTimeMillis())){
+                return false;
+            }
+            return admin && approved;
+        }
     }
 
     public boolean isUserApproved(String userId){

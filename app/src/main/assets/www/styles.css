@@ -2039,3 +2039,149 @@ body {
     transition-duration: .01ms !important;
   }
 }
+
+
+/* Admin & Multi-file Action Styles */
+.admin-role-badge {
+  background: linear-gradient(135deg, #8b5cf6, #6d28d9);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  padding: 3px 8px;
+  border-radius: 9999px;
+  margin-right: 8px;
+}
+
+.drive-action-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background: var(--drive-blue);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+  white-space: nowrap;
+}
+
+.drive-action-pill:hover {
+  background: var(--drive-blue-hover);
+}
+
+.drive-action-pill.secondary {
+  background: var(--drive-card-bg);
+  border-color: var(--drive-card-border);
+  color: var(--drive-text);
+}
+
+.drive-action-pill.secondary:hover {
+  background: var(--drive-card-hover);
+}
+
+.drive-action-pill.danger {
+  background: #dc2626;
+  color: #fff;
+}
+
+.drive-action-pill.danger:hover {
+  background: #b91c1c;
+}
+
+.selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  background: var(--drive-blue-bg);
+  border-bottom: 1px solid var(--drive-border);
+  flex-wrap: wrap;
+}
+
+.selection-bar-left,
+.selection-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#selectionCountText {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--drive-text);
+}
+
+.btn-sel-link {
+  background: transparent;
+  border: none;
+  color: #a78bfa;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+
+.btn-sel-link:hover {
+  text-decoration: underline;
+}
+
+.folder-card,
+.file-card {
+  position: relative;
+}
+
+.item-select-cb {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 4;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--drive-blue);
+  cursor: pointer;
+}
+
+.folder-card .item-select-cb {
+  position: static;
+  flex-shrink: 0;
+}
+
+.admin-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.btn-icon-mini {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--drive-card-border);
+  color: var(--drive-text-secondary);
+  border-radius: 6px;
+  padding: 3px 6px;
+  font-size: 12px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.btn-icon-mini:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.btn-icon-mini.danger:hover {
+  background: rgba(239, 68, 68, 0.25);
+  border-color: #ef4444;
+  color: #fca5a5;
+}
+
+.drive-content-scroll.drag-over {
+  outline: 2px dashed var(--drive-blue);
+  outline-offset: -8px;
+  background: rgba(139, 92, 246, 0.06);
+}

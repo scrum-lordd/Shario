@@ -21,6 +21,7 @@ public class UserDao {
         cv.put("plain_password", u.plainPassword);
         cv.put("created_at", u.createdAt); 
         cv.put("is_approved", u.isApproved ? 1 : 0);
+        cv.put("is_admin", u.isAdmin ? 1 : 0);
         cv.put("blocked_until", u.blockedUntil);
         db.insertOrThrow("users", null, cv);
     }
@@ -72,6 +73,11 @@ public class UserDao {
         u.createdAt = c.getLong(c.getColumnIndexOrThrow("created_at"));
         u.isApproved = c.getInt(c.getColumnIndexOrThrow("is_approved")) == 1;
 
+        int adminIdx = c.getColumnIndex("is_admin");
+        if(adminIdx >= 0){
+            u.isAdmin = c.getInt(adminIdx) == 1;
+        }
+
         int blockedIdx = c.getColumnIndex("blocked_until");
         if(blockedIdx >= 0){
             u.blockedUntil = c.getLong(blockedIdx);
@@ -84,6 +90,25 @@ public class UserDao {
         ContentValues cv = new ContentValues(); 
         cv.put("is_approved", approved ? 1 : 0);
         db.update("users", cv, "id=?", new String[]{id});
+    }
+
+    public void setAdmin(String id, boolean admin){
+        SQLiteDatabase db = helper.getWritableDatabase();
+        ContentValues cv = new ContentValues();
+        cv.put("is_admin", admin ? 1 : 0);
+        if(admin) cv.put("is_approved", 1);
+        db.update("users", cv, "id=?", new String[]{id});
+    }
+
+    public List<User> listAdmins(){
+        List<User> list = new ArrayList<>();
+        SQLiteDatabase db = helper.getReadableDatabase();
+        try(Cursor c = db.query("users", null, "is_admin=1", null, null, null, "created_at DESC")){
+            while(c.moveToNext()){
+                list.add(fromCursor(c));
+            }
+        }
+        return list;
     }
 
     public void setBlockedUntil(String id, long blockedUntil){
