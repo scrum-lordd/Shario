@@ -138,7 +138,6 @@ public class MainActivity extends AppCompatActivity implements AccessRequestNoti
         setupSettingsTab();
         setupFilePickers();
 
-        // Broadcast listener for server lifecycle
         IntentFilter filter = new IntentFilter();
         filter.addAction(FileShareService.BROADCAST_STATUS);
         filter.addAction(FileShareService.BROADCAST_REQUESTS_UPDATED);
