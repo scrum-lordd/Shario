@@ -77,14 +77,11 @@ evolve in future releases.
 
 ## Team
 
-**Team Name:** [Scrum Lordd\
+**Team Name:** Scrum Lordd
 
 **Contributors:** - \[Pankaj Kumar\](https://github.com/PankajKumarYdv) - \[Saurav Pandey\](https://github.com/SauravPandey56) -
 \[Priya Bharti\](https://github.com/priyaabharti) - \[Priyanshu Kumar\](https://github.com/priyanshukur)
 
-## License
-
-License information will be added in a future release.
 
 ------------------------------------------------------------------------
 **WiShare --- Share Files. Manage Freely. Stay in Control.**
