@@ -77,7 +77,7 @@ evolve in future releases.
 
 ## Team
 
-**Team Name:** \[Scrum Lordd\]
+**Team Name:** [Scrum Lordd\
 
 **Contributors:** - \[Pankaj Kumar\](https://github.com/PankajKumarYdv) - \[Saurav Pandey\](https://github.com/SauravPandey56) -
 \[Priya Bharti\](https://github.com/priyaabharti) - \[Priyanshu Kumar\](https://github.com/priyanshukur)
@@ -87,5 +87,5 @@ evolve in future releases.
 License information will be added in a future release.
 
 ------------------------------------------------------------------------
-
+<a href="https://madewithloveinindia.org" target="_blank">Made with <span aria-label="Love" style="color: #f43f5e">&hearts;</span> in India</a>
 **WiShare --- Share Files. Manage Freely. Stay in Control.**
