@@ -87,5 +87,4 @@ evolve in future releases.
 License information will be added in a future release.
 
 ------------------------------------------------------------------------
-<a href="https://madewithloveinindia.org" target="_blank">Made with <span aria-label="Love" style="color: #f43f5e">&hearts;</span> in India</a>
 **WiShare --- Share Files. Manage Freely. Stay in Control.**
