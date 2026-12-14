@@ -79,8 +79,8 @@ evolve in future releases.
 
 **Team Name:** \[Scrum Lordd\]
 
-**Contributors:** - \[Pankaj Kumar\] - \[Saurav Pandey\] -
-\[Priya Bharti\] - \[Priyanshu Kumar\]
+**Contributors:** - \[Pankaj Kumar\](https://github.com/PankajKumarYdv) - \[Saurav Pandey\](https://github.com/SauravPandey56) -
+\[Priya Bharti\](https://github.com/priyaabharti) - \[Priyanshu Kumar\](https://github.com/priyanshukur)
 
 ## License
 
